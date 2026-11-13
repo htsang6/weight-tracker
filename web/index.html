@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weight Tracker · Local lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <div class="shell">
+    <header><a class="brand" href="./"><span class="brand-icon" aria-hidden="true">▥</span> Weight Tracker</a><span class="local"><i></i> LOCAL LAB</span></header>
+    <main>
+      <div class="intro"><div><p class="eyebrow">YOUR SCALE, AT A GLANCE</p><h1>A little more perspective.</h1><p class="subtle">Live readings and a simple path to an accurate weight.</p></div><span id="source-badge" class="simulation-badge">USB HX711</span></div>
+      <section class="card connection-card" aria-labelledby="connection-heading">
+        <div><h2 id="connection-heading">Reading source</h2><p class="subtle">Use desktop Chrome or Edge for USB. Close the serial monitor before connecting.</p></div>
+        <div class="connection-controls"><label for="source">Source<select id="source"><option value="hardware">ESP32 · USB serial</option><option value="simulation">Simulation</option></select></label><button id="connect" class="primary">Connect ESP32</button><button id="disconnect" class="secondary" hidden>Disconnect</button></div>
+        <p id="connection-status" role="status">Connect your ESP32 to start receiving readings.</p>
+        <p id="device-key-note" class="subtle">Hardware calibration is saved separately from simulation. Recalibrate if you change the scale; check zero after reconnecting.</p>
+      </section>
+      <div class="dashboard">
+        <section class="card weight-card" aria-labelledby="weight-heading">
+          <div class="card-top"><h2 id="weight-heading">Total weight</h2><span id="status" class="pill">Calibration required</span></div>
+          <div class="weight"><span id="grams">—</span><span class="unit">g</span></div>
+          <p id="weight-note" class="subtle">Complete calibration to see total grams.</p>
+          <div class="signal"><span id="signal-dot" class="signal-dot"></span><span id="signal-text">Waiting for ESP32</span><span>5 Hz target</span></div>
+          <div class="raw-grid"><div><p class="metric-label">RAW COUNT</p><strong id="raw">—</strong><small>Latest sample</small></div><div><p class="metric-label">AVERAGED COUNT</p><strong id="averaged">—</strong><small>Last 5 samples</small></div></div>
+          <div class="weight-actions"><button id="tare" class="secondary">Zero / Tare</button><span>Empty the scale before taring.</span></div>
+        </section>
+        <section class="card calibration-card" aria-labelledby="calibration-heading">
+          <div class="card-top"><h2 id="calibration-heading">Calibrate your scale</h2><span class="tiny-label">2 STEPS</span></div>
+          <p class="subtle description">Turn sensor counts into meaningful grams.</p>
+          <ol class="steps">
+            <li id="empty-step"><span class="step-number">1</span><div><h3>Start with an empty scale</h3><p>Remove everything from the scale so nothing is weighing on it.</p><button id="capture-empty" class="secondary">Capture empty scale</button><small id="empty-result"></small></div></li>
+            <li id="loaded-step"><span class="step-number">2</span><div><h3>Add a known weight</h3><p>Place an object with a known weight on the scale, then enter its weight in grams.</p><p id="simulation-hint" class="hint" hidden>For this demo, set the simulated load below to represent your object.</p><label for="known-weight">Known weight (g)</label><input id="known-weight" type="number" min="0" step="any" placeholder="e.g. 500" inputmode="decimal"><button id="calibrate" class="primary">Calibrate</button></div></li>
+          </ol>
+          <div id="capture-progress" hidden><label for="progress" id="progress-label">Collecting samples</label><progress id="progress" max="20" value="0"></progress></div>
+          <p id="feedback" role="status" aria-live="polite"></p>
+          <div class="calibration-actions"><button id="restart" class="secondary" hidden>Recalibrate</button><button id="cancel" class="text-button" hidden>Cancel</button></div>
+          <div class="calibration-values"><div><span>Tare offset</span><strong id="offset">—</strong></div><div><span>Counts per gram</span><strong id="factor">—</strong></div></div>
+        </section>
+        <section class="card simulator-card" aria-labelledby="simulator-heading"><div class="simulator-info"><span class="sim-icon" aria-hidden="true">↗</span><div><h2 id="simulator-heading">Simulated load</h2><p class="subtle">Place a virtual object on your scale. No hardware needed.</p></div></div><form id="load-form"><div><label for="simulated-load">Object weight (g)</label><input id="simulated-load" type="number" min="0" max="10000" step="any" value="0" inputmode="decimal" aria-describedby="load-error"></div><button id="apply-load" class="primary" type="submit">Apply load</button><button id="empty-load" class="secondary" type="button">Empty scale</button></form><p id="load-error" role="alert"></p><p class="simulator-foot">Currently applied: <strong id="applied-load">0 g</strong><span>Small sensor noise is included for realism.</span></p></section>
+      </div>
+      <footer><span id="source-footer">● USB mode · Waiting for ESP32</span><span>Calibration is saved in this browser.</span></footer>
+    </main>
+  </div>
+</body>
+</html>
