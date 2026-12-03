@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="820" viewBox="0 0 1360 820" role="img" aria-labelledby="title description">
+  <title id="title">Weight tracker wiring diagram</title>
+  <desc id="description">Top view of a square platform with cells numbered clockwise from the upper left. Join 1 connects cell 1 black to cell 2 black. Join 2 connects cell 2 white to cell 3 white. Join 3 connects cell 3 black to cell 4 black. Join 4 connects cell 4 white to cell 1 white. Insulate each join separately. Red center taps from cells 1, 2, 3, and 4 connect directly to HX711 E plus, A plus, E minus, and A minus respectively. HX711 VCC, GND, DOUT, and SCK connect to XIAO ESP32-C6 3V3, GND, D0, and D1. The planned dashboard link is Wi-Fi.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; fill: #182739; }
+    .label { font-size: 16px; font-weight: 600; }
+    .heading { font-size: 23px; font-weight: 700; }
+    .caption { font-size: 16px; fill: #415870; }
+    .wire { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+    .black { stroke: #1e2730; }
+    .white-edge { stroke: #53677c; stroke-width: 7; }
+    .white { stroke: #fff; }
+    .red { stroke: #bd2f36; }
+    .ground { stroke: #45556b; }
+    .signal { stroke: #08766f; }
+    .clock { stroke: #6451a4; }
+    .crossing { stroke: #e6eef6; stroke-width: 14; }
+    .sleeve { fill: #ffdc96; stroke: #8b560d; stroke-width: 1.5; }
+    .module { fill: #fff; stroke: #54718c; stroke-width: 1.5; }
+    .wire-label { font-size: 14px; font-weight: 600; }
+  </style>
+
+  <rect width="1360" height="820" fill="#f3f7fb"/>
+  <text x="54" y="65" font-size="36" font-weight="700">Weight tracker wiring</text>
+  <text x="55" y="96" class="caption">Square platform, viewed from above</text>
+  <rect x="55" y="140" width="560" height="560" rx="15" fill="#e6eef6" stroke="#54718c" stroke-width="2"/>
+
+  <!-- The black and white leads form four separately insulated joins. -->
+  <path class="wire black" d="M195 203 H475 M195 637 H475"/>
+  <path class="wire white-edge" d="M140 230 V610 M530 230 V610"/>
+  <path class="wire white" d="M140 230 V610 M530 230 V610"/>
+
+  <!-- Gaps in the white lead mark crossings with no electrical connection. -->
+  <path class="wire crossing" d="M518 312 H542 M518 362 H542 M518 412 H542 M518 462 H542"/>
+  <path class="wire red" d="M173 230 V362 H778 M493 230 V312 H778 M173 610 V412 H778 M493 610 V462 H778"/>
+
+  <g class="module">
+    <rect x="85" y="176" width="110" height="54" rx="8"/>
+    <rect x="475" y="176" width="110" height="54" rx="8"/>
+    <rect x="475" y="610" width="110" height="54" rx="8"/>
+    <rect x="85" y="610" width="110" height="54" rx="8"/>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="140" y="209">Load cell 1</text>
+    <text x="530" y="209">Load cell 2</text>
+    <text x="530" y="643">Load cell 3</text>
+    <text x="140" y="643">Load cell 4</text>
+  </g>
+
+  <g class="sleeve">
+    <rect x="319" y="196" width="32" height="14" rx="4"/>
+    <rect x="523" y="519" width="14" height="32" rx="4"/>
+    <rect x="319" y="630" width="32" height="14" rx="4"/>
+    <rect x="133" y="519" width="14" height="32" rx="4"/>
+  </g>
+  <g class="wire-label">
+    <text x="335" y="187" text-anchor="middle">Join 1 · black to black</text>
+    <text x="512" y="540" text-anchor="end">Join 2 · white to white</text>
+    <text x="335" y="665" text-anchor="middle">Join 3 · black to black</text>
+    <text x="158" y="540">Join 4 · white to white</text>
+  </g>
+
+  <g class="wire-label" text-anchor="middle">
+    <text x="700" y="301">Cell 2 red</text>
+    <text x="700" y="351">Cell 1 red</text>
+    <text x="700" y="401">Cell 4 red</text>
+    <text x="700" y="451">Cell 3 red</text>
+  </g>
+
+  <rect x="778" y="248" width="180" height="246" rx="10" class="module"/>
+  <rect x="1090" y="248" width="215" height="246" rx="10" class="module"/>
+  <text x="868" y="282" class="heading" text-anchor="middle">HX711</text>
+  <text x="1197.5" y="282" class="heading" text-anchor="middle">XIAO ESP32-C6</text>
+
+  <path class="wire red" d="M958 312 H1090"/>
+  <path class="wire ground" d="M958 362 H1090"/>
+  <path class="wire signal" d="M958 412 H1090"/>
+  <path class="wire clock" d="M958 462 H1090"/>
+
+  <g class="label">
+    <text x="792" y="318">A+</text>
+    <text x="792" y="368">E+</text>
+    <text x="792" y="418">A−</text>
+    <text x="792" y="468">E−</text>
+    <text x="1104" y="318">3V3</text>
+    <text x="1104" y="368">GND</text>
+    <text x="1104" y="418">D0</text>
+    <text x="1104" y="468">D1</text>
+  </g>
+  <g class="label" text-anchor="end">
+    <text x="944" y="318">VCC</text>
+    <text x="944" y="368">GND</text>
+    <text x="944" y="418">DT / DOUT</text>
+    <text x="944" y="468">SCK</text>
+  </g>
+
+  <path class="wire signal" stroke-dasharray="5 7" d="M1197.5 494 V610"/>
+  <text x="1211" y="556" class="caption">Planned Wi-Fi</text>
+  <rect x="1090" y="610" width="215" height="54" rx="10" class="module"/>
+  <text x="1197.5" y="643" class="label" text-anchor="middle">Weight dashboard</text>
+
+  <path d="M55 725 H1305" stroke="#bbccdb"/>
+  <rect x="55" y="746" width="28" height="13" rx="4" class="sleeve"/>
+  <text x="94" y="758" class="caption">Insulate each of the four joins separately.</text>
+  <text x="55" y="785" class="caption">If the HX711 breakout has a separate digital VDD pin, connect it to 3V3 as well.</text>
+</svg>
