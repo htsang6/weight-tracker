@@ -45,7 +45,7 @@ If you already deployed the earlier firmware, reuse the existing D1 database and
 
 1. Open the deployed Pages URL, leave **ESP32 · Online** selected, and wait for raw counts. Enter `CALIBRATION_TOKEN` and select **Unlock calibration**. Unlocking lasts until you reload or close that tab.
 2. Empty the scale and select **Capture empty scale**. Then place a known mass on the scale, enter its grams, and select **Calibrate**. Keep the load steady through each capture. Each capture waits for a fresh batch of 20 samples and may take up to about 20 seconds.
-3. After saving, confirm the displayed grams with a different known mass. Use **Zero / Tare** with an empty platform to update the offset, or **Recalibrate** to redo both steps. Canceling a capture keeps the previous shared calibration. Changes apply to all viewers and survive a board restart.
+3. After saving, confirm the displayed weight in kilograms with a different known mass. Use **Zero / Tare** with an empty platform to update the offset, or **Recalibrate** to redo both steps. Canceling a capture keeps the previous shared calibration. Changes apply to all viewers and survive a board restart.
 4. Open the page on a phone using cellular data. Confirm the display updates, shows the last weight as stale when the board is unplugged, and resumes after power returns. The dashboard normally polls every 15 seconds while visible and marks readings older than 45 seconds as stale. One ESP32 makes up to about 8,640 Worker uploads per day. Dashboard reads also count toward the free quota. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 
 ## USB setup and calibration
@@ -132,12 +132,12 @@ The simulator is hidden in USB mode; USB errors never substitute fake readings. 
 
 1. Let the powered scale and raw counts settle. Remove all objects, keeping the platform itself in place. Click **Capture empty scale** and leave it untouched for 20 fresh readings (about four seconds).
 2. Place a reference object with a known mass near the center. Wait for readings to settle, enter its actual mass in **Known weight (g)**, and click **Calibrate**. Leave the object untouched during capture. Use a known mass comfortably above sensor noise and within the scale's capacity.
-3. Confirm the displayed grams match that mass. This checks the calibration flow; then test a **different** known mass to check accuracy independently.
+3. Confirm the displayed weight in kilograms matches that mass. Then test a **different** known mass to check accuracy independently.
 4. Remove the object: weight should return close to zero. If needed, use **Zero / Tare** with an empty platform. This captures a new offset without changing sensitivity.
 5. Repeat loading/removing the test mass several times. Check the same mass near each corner. Large position-dependent changes usually indicate mechanical mounting, cell matching, or bridge wiring issues.
-6. Unplug USB during a capture: grams must clear and capture must cancel. Reconnect, verify zero and test mass, and confirm the saved calibration still works.
+6. Unplug USB during a capture and confirm the displayed weight clears and the capture cancels. Reconnect, verify zero and test mass, and confirm the saved calibration still works.
 
-Choose your required tolerance based on the scale's capacity and observed repeatability; displaying 0.1 g does not guarantee that accuracy. Test several masses over the intended range. Negative calibration factors are valid; the app handles either signal direction. Persistent drift, high noise, or readings that vary strongly by corner need hardware attention rather than repeated calibration.
+Choose your required tolerance based on the scale's capacity and observed repeatability. The dashboard displays weight in increments of 0.01 kg (10 g). Test several masses over the intended range. Negative calibration factors are valid; the app handles either signal direction. Persistent drift, high noise, or readings that vary strongly by corner need hardware attention rather than repeated calibration.
 
 **Recalibrate** starts a new attempt. Canceling or failing preserves the previous calibration. USB and simulation calibrations are saved separately in the browser. To change the shared calibration, use **ESP32 · Online**. Recalibrate when changing the load cells, wiring, gain, or scale assembly. Check zero on each reconnect. Clearing browser site data resets browser calibration. Blocked storage limits browser calibration to the current session. Switching sources retains calibration but cancels any incomplete attempt.
 
@@ -151,7 +151,7 @@ Select **Simulation** in the Source selector while disconnected, then:
 
 The simulated sensor always uses an empty count of 100000, sensitivity of 100 counts per gram, and noise of ±8 counts. Calibration measures that response independently. Values are combined scale readings, not four separate cell readings. The simulator supports 0–10000 grams; this range does not describe the physical scale's capacity.
 
-Calibration uses `counts_per_gram = (loaded_raw - empty_raw) / known_grams`, then `grams = (averaged_raw - tare_offset) / counts_per_gram`. The page averages the last five raw samples for display. Calibration averages 20 new samples per step and rejects weight changes smaller than the larger of 20 counts or three estimated standard errors from the two captures. This helps reject indistinguishable loads; it is not a guarantee that a moving/drifting scale is stable. Small negative gram readings are displayed.
+Calibration uses `counts_per_gram = (loaded_raw - empty_raw) / known_grams`, then `grams = (averaged_raw - tare_offset) / counts_per_gram`. The page averages the last five raw samples and displays kilograms to two decimal places. Calibration averages 20 new samples per step and rejects weight changes smaller than the larger of 20 counts or three estimated standard errors from the two captures. This helps reject indistinguishable loads; it is not a guarantee that a moving/drifting scale is stable.
 
 Select **Simulation** while disconnected to use the virtual load controls. Only the Wi-Fi-enabled ESP32 sends readings to Cloudflare.
 

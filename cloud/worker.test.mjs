@@ -140,14 +140,14 @@ test('the online dashboard waits for post-click samples, saves calibration, tare
   clock += 6000;
   await upload(150000);
   tick(); await flush();
-  assert.equal(el('grams').textContent, '500.0');
+  assert.equal(el('weight-value').textContent, '0.50');
   assert.deepEqual((await loadLatest(origin)).calibration, { offset: 100000, factor: 100 });
 
   click('tare'); await flush();
   clock += 6000;
   await upload(102000);
   tick(); await flush();
-  assert.equal(el('grams').textContent, '0.0');
+  assert.equal(el('weight-value').textContent, '0.00');
   assert.equal((await loadLatest(origin)).revision, 2);
 
   click('restart');
@@ -161,5 +161,5 @@ test('the online dashboard waits for post-click samples, saves calibration, tare
   clock += 50000;
   tick(); await flush();
   assert.equal(el('status').textContent, 'Stale');
-  assert.equal(el('grams').textContent, '0.0');
+  assert.equal(el('weight-value').textContent, '0.00');
 });

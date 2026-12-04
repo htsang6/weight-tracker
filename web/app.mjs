@@ -37,6 +37,7 @@ const sessionCalibrations = new Map();
 const sensor = new SimulatedSensor();
 const readings = [];
 const count = value => value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const formatKilograms = grams => Number.isFinite(grams) ? (grams / 1000).toFixed(2) : '—';
 const cloudFresh = () => cloudState?.reading &&
   cloudState.serverTime - (cloudState.reading.sampledAt ?? cloudState.reading.receivedAt) +
   (performance.now() - cloudCheckedAt) < CLOUD_STALE_MS;
@@ -78,7 +79,7 @@ function renderCloud() {
     !fresh ? 'Stale' : Number.isFinite(grams) ? 'Live' : 'Calibration required';
   $('status').textContent = status;
   $('status').classList.toggle('ready', status === 'Live');
-  $('grams').textContent = Number.isFinite(grams) ? grams.toFixed(1) : '—';
+  $('weight-value').textContent = formatKilograms(grams);
   $('weight-note').textContent = reading ?
     `Last received ${new Date(reading.receivedAt).toLocaleString()}` : 'Waiting for the first ESP32 upload.';
   $('raw').textContent = reading?.samples ? count(reading.samples.at(-1)) : '—';
@@ -184,7 +185,7 @@ function render() {
   } else {
     $('status').textContent = calibrated ? 'Calibrated' : 'Calibration required';
     $('status').classList.toggle('ready', calibrated);
-    $('grams').textContent = calibrated && receiving ? toGrams(average(readings), saved).toFixed(1) : '—';
+    $('weight-value').textContent = calibrated && receiving ? formatKilograms(toGrams(average(readings), saved)) : '—';
     $('weight-note').textContent = !receiving ? 'Waiting for fresh sensor readings.' : calibrated ? 'Combined weight across your four load cells.' : 'Complete calibration to see total grams.';
     $('raw').textContent = receiving ? count(readings.at(-1)) : '—';
     $('averaged').textContent = receiving ? count(average(readings)) : '—';

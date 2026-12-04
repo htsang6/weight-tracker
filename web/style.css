@@ -141,7 +141,7 @@ h2 {
   font-variant-numeric:tabular-nums;
   overflow-wrap:anywhere
 }
-.weight #grams {
+.weight #weight-value {
   font-size:clamp(44px,5.5vw,76px);
   letter-spacing:-3px;
   font-weight:500;
@@ -533,7 +533,7 @@ header {
 .weight {
   margin-top:32px
 }
-.weight #grams {
+.weight #weight-value {
   font-size:66px
 }
 .weight-actions {
