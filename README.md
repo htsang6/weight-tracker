@@ -1,8 +1,56 @@
 # Weight Tracker
 
-ESP32 / HX711 firmware is in `src/`. The local dashboard in `web/` reads real HX711 counts over USB serial, calibrates them, and displays the combined weight in grams. Simulation remains available from the Source selector.
+The ESP32 uploads HX711 samples over Wi-Fi. The Cloudflare Worker stores the latest batch and shared calibration in D1. Anyone can view the GitHub Pages dashboard, and someone with the calibration token can calibrate, recalibrate, or tare the scale from that same page. After flashing, the ESP32 needs only USB power and Wi-Fi.
 
-## 1. Check hardware
+## Deploy the online tracker
+
+### 1. Set up Cloudflare Workers and D1
+
+With Node.js and npm installed, open a terminal at the repo root and run:
+
+```powershell
+Set-Location cloud
+npx wrangler@4 login
+npx wrangler@4 d1 create weight-tracker
+```
+
+Copy the resulting `database_id` into `cloud/wrangler.toml`. In Cloudflare's Workers & Pages dashboard, choose a `workers.dev` subdomain if prompted. Apply the schema and deploy:
+
+```powershell
+npx wrangler@4 d1 migrations apply weight-tracker --remote
+npx wrangler@4 deploy
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+npx wrangler@4 secret put DEVICE_TOKEN
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+npx wrangler@4 secret put CALIBRATION_TOKEN
+```
+
+Paste each newly generated 64-character token at its matching prompt. Keep a copy of the device token for flashing and the separate calibration token for operators. Open the Worker URL followed by `/api/latest`. Before the first upload, `reading` should be `null`. Viewers can read the latest sample batch, weight, timestamp, and calibration. Changes require the calibration token, and uploads require the device token. [Cloudflare D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/)
+
+If you already deployed the earlier firmware, reuse the existing D1 database and device token. Apply the pending migration, deploy the updated Worker, set `CALIBRATION_TOKEN`, and flash the updated firmware. Then publish the updated dashboard and calibrate online.
+
+### 2. Configure and flash the ESP32
+
+1. From the repo root, copy `include/tracker_config.example.h` to `include/tracker_config.h`. Set the Wi-Fi credentials, set `UPLOAD_URL` to the Worker URL followed by `/api/readings`, and paste the Cloudflare device token into `DEVICE_TOKEN`. The local header is ignored by Git. Keep it and the compiled firmware private because they contain the upload token.
+2. Connect the load cells and HX711 using the **Check hardware** section below. Build and flash using the commands in **Build and flash the ESP32**. You can flash while the scale is uncalibrated.
+3. For UW–Madison UWNet, leave `WIFI_PASSWORD` empty and register the ESP32's Wi-Fi MAC address. With the serial monitor open, press **RESET** to see the `# Wi-Fi MAC` line. On campus the board needs DNS, outbound HTTPS to the Worker, and NTP for certificate validation. [UWNet browserless registration](https://kb.wisc.edu/ns/79140)
+4. Look for `# Cloud upload OK (204)` in the serial monitor. The board uploads about every 10 seconds and skips uploads when sensor readings are invalid. Once uploads work, use a USB power adapter to run the ESP32 on its own.
+
+### 3. Publish the dashboard on GitHub Pages
+
+1. In the GitHub repository, go to **Settings → Pages** and select **GitHub Actions** as the source.
+2. Under **Settings → Secrets and variables → Actions → Variables**, create `WEIGHT_TRACKER_API_URL` with the Worker origin, for example `https://weight-tracker.your-subdomain.workers.dev`. Use the base URL without `/api/latest` or `/api/readings`. This variable is public. The dashboard only asks operators for `CALIBRATION_TOKEN` when they unlock calibration in a browser tab.
+3. Push the changes to the default branch. To redeploy after changing the variable, open **Actions → Deploy dashboard to GitHub Pages → Run workflow** and choose the default branch. [GitHub Pages publishing setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+### 4. Calibrate and verify from a browser
+
+1. Open the deployed Pages URL, leave **ESP32 · Online** selected, and wait for raw counts. Enter `CALIBRATION_TOKEN` and select **Unlock calibration**. Unlocking lasts until you reload or close that tab.
+2. Empty the scale and select **Capture empty scale**. Then place a known mass on the scale, enter its grams, and select **Calibrate**. Keep the load steady through each capture. Each capture waits for a fresh batch of 20 samples and may take up to about 20 seconds.
+3. After saving, confirm the displayed grams with a different known mass. Use **Zero / Tare** with an empty platform to update the offset, or **Recalibrate** to redo both steps. Canceling a capture keeps the previous shared calibration. Changes apply to all viewers and survive a board restart.
+4. Open the page on a phone using cellular data. Confirm the display updates, shows the last weight as stale when the board is unplugged, and resumes after power returns. The dashboard normally polls every 15 seconds while visible and marks readings older than 45 seconds as stale. One ESP32 makes up to about 8,640 Worker uploads per day. Dashboard reads also count toward the free quota. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+
+## USB setup and calibration
+
+### 1. Check hardware
 
 This project targets the **Seeed Studio XIAO ESP32-C6**, as configured in `platformio.ini`. If your ESP32 is another model, change the board configuration and sensor pins before uploading.
 
@@ -21,7 +69,7 @@ The four load cells must already form the appropriate bridge/combiner for your c
 
 Mount the platform so all load passes through the cells. Stay within the actual scale and cell ratings.
 
-## 2. Build and flash the ESP32
+### 2. Build and flash the ESP32
 
 Plug in the board with a **USB data cable**. In PowerShell, from this project folder:
 
@@ -40,9 +88,11 @@ PlatformIO auto-detects the upload port. If multiple ports are listed, identify 
 
 Wait for upload success, then press **RESET** if the application does not start. If upload cannot connect, hold **BOOT**, press and release **RESET**, then release **BOOT** and retry upload. The COM port may change in bootloader mode; run `device list` again. See [Seeed's board guide](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/).
 
-Close the dashboard's USB connection and any serial monitor before uploading. You can also build/upload from the matching environment in the VS Code PlatformIO project tasks. No Wi-Fi credentials are needed.
+Close the dashboard's USB connection and any serial monitor before uploading. You can also build/upload from the matching environment in the VS Code PlatformIO project tasks. A build without `include/tracker_config.h` runs in USB mode.
 
-## 3. Optional serial smoke test
+If pioarduino fails while updating Python dependencies and the toolchain is already installed, set `$env:PLATFORMIO_OFFLINE = '1'` in the same PowerShell session and retry the build using the cached dependencies.
+
+### 3. Optional serial smoke test
 
 Before opening the dashboard USB connection:
 
@@ -58,7 +108,7 @@ Expect roughly five lines per second like:
 
 Your numbers will differ. With nothing on the scale, a nonzero raw count is normal. Adding a weight should consistently change it; the direction may be positive or negative. `HX711 not ready` means check HX711 power, common ground, DT and SCK. Saturation means check bridge wiring and load. Press Ctrl+C to **close the monitor** before the browser connects.
 
-## 4. Run and connect the local dashboard
+### 4. Run and connect the local dashboard
 
 From this project folder in PowerShell:
 
@@ -78,7 +128,7 @@ Keep **ESP32 · USB serial** selected and click **Connect ESP32**. Choose your b
 
 The simulator is hidden in USB mode; USB errors never substitute fake readings. After two seconds without valid data, the page clears live readings and cancels captures, retaining saved calibration. Reconnect after unplugging the USB cable.
 
-## 5. Calibrate and test the real scale
+### 5. Calibrate and test the real scale
 
 1. Let the powered scale and raw counts settle. Remove all objects, keeping the platform itself in place. Click **Capture empty scale** and leave it untouched for 20 fresh readings (about four seconds).
 2. Place a reference object with a known mass near the center. Wait for readings to settle, enter its actual mass in **Known weight (g)**, and click **Calibrate**. Leave the object untouched during capture. Use a known mass comfortably above sensor noise and within the scale's capacity.
@@ -89,7 +139,7 @@ The simulator is hidden in USB mode; USB errors never substitute fake readings. 
 
 Choose your required tolerance based on the scale's capacity and observed repeatability; displaying 0.1 g does not guarantee that accuracy. Test several masses over the intended range. Negative calibration factors are valid; the app handles either signal direction. Persistent drift, high noise, or readings that vary strongly by corner need hardware attention rather than repeated calibration.
 
-**Recalibrate** starts a new attempt; canceling or failing preserves the previous calibration. Hardware calibration is saved in this browser separately from simulation, not on the ESP32. The stored hardware calibration is for one scale: recalibrate when changing the load cells, wiring, gain, or scale assembly. Check zero on each reconnect. Clearing browser site data resets calibration; blocked storage limits it to the current session. Switching sources retains calibration but cancels any incomplete attempt.
+**Recalibrate** starts a new attempt. Canceling or failing preserves the previous calibration. USB and simulation calibrations are saved separately in the browser. To change the shared calibration, use **ESP32 · Online**. Recalibrate when changing the load cells, wiring, gain, or scale assembly. Check zero on each reconnect. Clearing browser site data resets browser calibration. Blocked storage limits browser calibration to the current session. Switching sources retains calibration but cancels any incomplete attempt.
 
 ## Simulation without hardware
 
@@ -103,18 +153,18 @@ The simulated sensor always uses an empty count of 100000, sensitivity of 100 co
 
 Calibration uses `counts_per_gram = (loaded_raw - empty_raw) / known_grams`, then `grams = (averaged_raw - tare_offset) / counts_per_gram`. The page averages the last five raw samples for display. Calibration averages 20 new samples per step and rejects weight changes smaller than the larger of 20 counts or three estimated standard errors from the two captures. This helps reject indistinguishable loads; it is not a guarantee that a moving/drifting scale is stable. Small negative gram readings are displayed.
 
-Select **Simulation** while disconnected to use the virtual load controls. No readings are uploaded to a cloud service in either mode.
+Select **Simulation** while disconnected to use the virtual load controls. Only the Wi-Fi-enabled ESP32 sends readings to Cloudflare.
 
 ## Checks
 
-With Node.js available:
+With Node.js 24 or later:
 
 ```powershell
-node --test web/sensor.test.mjs web/serial.test.mjs web/app.test.mjs
+node --test web/*.test.mjs cloud/*.test.mjs
 ```
 
-Tests cover ADC framing, chunked/coalesced lines, malformed data, noise thresholds, calibration, negative factors, USB stream cleanup, source isolation, stale readings, and capture cancellation. A mocked USB stream tests the dashboard flow; physical accuracy must be verified using the real-scale procedure above.
+Tests cover USB framing, calibration, stream cleanup, source isolation, and capture cancellation. The cloud test runs the database migrations in SQLite and checks public reads, authenticated uploads, and shared calibration and tare. Verify physical accuracy and campus connectivity with the deployment checks above.
 
 ## USB data format
 
-Firmware sends UTF-8 newline-delimited JSON at 115200 baud. `{"type":"hello","protocol":1,"sensor":"hx711"}` is an optional startup line. Valid samples are `{"type":"reading","raw":123456}` with a signed integer strictly between the 24-bit saturation endpoints −8388608 and 8388607. Sensor errors use `{"type":"error","message":"..."}`. Boot logs and unrelated/malformed lines are ignored; errors invalidate live readings and cancel captures. The ESP32 sends fresh counts every 200 ms and never auto-tares on startup. Grams and calibration remain in the browser.
+Firmware sends UTF-8 newline-delimited JSON at 115200 baud. `{"type":"hello","protocol":1,"sensor":"hx711"}` is an optional startup line. Valid samples are `{"type":"reading","raw":123456}` with a signed integer strictly between the 24-bit saturation endpoints −8388608 and 8388607. Sensor errors use `{"type":"error","message":"..."}`. The dashboard ignores diagnostic logs and malformed lines. Sensor errors invalidate live readings and cancel captures. The ESP32 sends fresh counts every 200 ms.

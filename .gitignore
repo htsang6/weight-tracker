@@ -1,2 +1,6 @@
 .pio/
 .vscode/
+include/tracker_config.h
+cloud/.wrangler/
+cloud/.dev.vars*
+cloud/.env*

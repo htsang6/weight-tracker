@@ -1,12 +1,28 @@
-import { average, Calibration, SimulatedSensor, toGrams } from './sensor.mjs';
+import { average, Calibration, CAPTURE_SAMPLES, SimulatedSensor, toGrams } from './sensor.mjs';
 import { SerialSensor } from './serial.mjs';
+import { API_ORIGIN } from './cloud-config.mjs';
+import {
+  authorizeOperator, CAPTURE_POLL_MS, CAPTURE_TIMEOUT_MS, CLOUD_POLL_MS,
+  CLOUD_STALE_MS, loadLatest, saveCalibration,
+} from './cloud.mjs';
 
 const $ = id => document.getElementById(id);
-let source = 'hardware';
+let source = API_ORIGIN ? 'cloud' : 'hardware';
+$('cloud-option').hidden = !API_ORIGIN;
+$('source').value = source;
 let connecting = false;
 let connected = false;
 let lastReadingAt = 0;
 let wasLive = false;
+let cloudState = null;
+let cloudCheckedAt = 0;
+let cloudError = false;
+let cloudPending = false;
+let nextCloudPoll = 0;
+let operatorToken = '';
+let operatorChecking = false;
+let remoteCapture = null;
+let savingCalibration = false;
 const STALE_MS = 2000;
 let storageWarning = '';
 const storageKey = () => source === 'simulation' ? 'weight-tracker-calibration-v1' : 'weight-tracker-hardware-calibration-v1';
@@ -16,12 +32,16 @@ function restore() {
   catch { storageWarning = 'Browser storage is unavailable. Calibration will last for this session.'; }
   return new Calibration(saved);
 }
-let calibration = restore();
+let calibration = source === 'cloud' ? new Calibration() : restore();
 const sessionCalibrations = new Map();
 const sensor = new SimulatedSensor();
 const readings = [];
 const count = value => value.toLocaleString('en-US', { maximumFractionDigits: 1 });
-const live = () => readings.length > 0 && (source === 'simulation' || (connected && Date.now() - lastReadingAt < STALE_MS));
+const cloudFresh = () => cloudState?.reading &&
+  cloudState.serverTime - (cloudState.reading.sampledAt ?? cloudState.reading.receivedAt) +
+  (performance.now() - cloudCheckedAt) < CLOUD_STALE_MS;
+const live = () => source === 'cloud' ? Boolean(!cloudError && cloudFresh() && cloudState.reading.samples) :
+  readings.length > 0 && (source === 'simulation' || (connected && Date.now() - lastReadingAt < STALE_MS));
 const connectionMessage = message => { $('connection-status').textContent = message; };
 const serial = new SerialSensor(receive, message => loseReadings(message), message => {
   connected = false;
@@ -48,46 +68,158 @@ function persist() {
   try { localStorage.setItem(storageKey(), JSON.stringify(calibration.current)); }
   catch { storageWarning = 'Browser storage is unavailable. Calibration will last for this session.'; }
 }
+
+function renderCloud() {
+  const reading = cloudState?.reading;
+  const saved = cloudState?.calibration;
+  const fresh = cloudFresh();
+  const grams = reading?.samples && saved ? toGrams(reading.averaged, saved) : reading?.grams;
+  const status = cloudError ? 'Connection interrupted' : !reading ? 'Waiting for reading' :
+    !fresh ? 'Stale' : Number.isFinite(grams) ? 'Live' : 'Calibration required';
+  $('status').textContent = status;
+  $('status').classList.toggle('ready', status === 'Live');
+  $('grams').textContent = Number.isFinite(grams) ? grams.toFixed(1) : '—';
+  $('weight-note').textContent = reading ?
+    `Last received ${new Date(reading.receivedAt).toLocaleString()}` : 'Waiting for the first ESP32 upload.';
+  $('raw').textContent = reading?.samples ? count(reading.samples.at(-1)) : '—';
+  $('averaged').textContent = reading?.samples ? count(reading.averaged) : '—';
+  $('signal-text').textContent = fresh && !cloudError ? 'Receiving HX711 readings' : status;
+  $('signal-dot').classList.toggle('offline', !fresh || cloudError);
+  $('source-footer').textContent = '● Online mode';
+  connectionMessage(cloudError ? 'Could not reach the readings API. Retrying automatically.' :
+    reading && !fresh ? 'The ESP32 has stopped sending fresh readings.' : 'Reading from the online scale.');
+}
+
+function cancelRemoteCapture(message) {
+  if (!remoteCapture && calibration.step !== 'loaded') return;
+  remoteCapture = null;
+  calibration.cancel();
+  feedback(message, true);
+}
+
+async function processRemoteCapture(capture, state) {
+  if (!capture || capture !== remoteCapture) return;
+  if (Date.now() >= capture.deadline || !cloudFresh()) {
+    cancelRemoteCapture('Capture canceled because fresh samples did not arrive.');
+    return;
+  }
+  if (capture.since === null) {
+    capture.since = state.serverTime + 500;
+    return;
+  }
+  if (!state.reading?.samples || state.reading.startedAt < capture.since) return;
+
+  remoteCapture = null;
+  try {
+    let result;
+    for (const sample of state.reading.samples) result = calibration.sample(sample);
+    if (result === 'empty') {
+      feedback('Empty scale captured. Now place your known weight on the scale.');
+      return;
+    }
+    savingCalibration = true;
+    feedback('Saving calibration for the online scale…');
+    render();
+    const saved = await saveCalibration(API_ORIGIN, operatorToken, calibration.current, state.revision);
+    cloudState = { ...cloudState, ...saved };
+    feedback(result === 'tare' ? 'Online scale zeroed.' : 'Online calibration saved.');
+  } catch (error) {
+    if (savingCalibration) calibration = new Calibration(cloudState.calibration);
+    feedback(error.message, true);
+  } finally {
+    savingCalibration = false;
+    nextCloudPoll = 0;
+  }
+}
+
+async function pollCloud() {
+  if (document.hidden || cloudPending || Date.now() < nextCloudPoll) return;
+  const capture = remoteCapture;
+  nextCloudPoll = Date.now() + (capture ? CAPTURE_POLL_MS : CLOUD_POLL_MS);
+  cloudPending = true;
+  try {
+    const state = await loadLatest(API_ORIGIN);
+    const revisionChanged = state.revision !== cloudState?.revision;
+    cloudState = state;
+    cloudCheckedAt = performance.now();
+    cloudError = false;
+    if (source === 'cloud') {
+      if (revisionChanged) {
+        cancelRemoteCapture('Calibration changed in another session. Start the capture again.');
+        calibration = new Calibration(state.calibration);
+      }
+      if (!cloudFresh()) cancelRemoteCapture('Capture canceled because the ESP32 stopped sending fresh readings.');
+      await processRemoteCapture(capture, state);
+    }
+  } catch {
+    cloudError = true;
+    if (source === 'cloud') cancelRemoteCapture('Capture canceled because the readings API could not be reached.');
+  } finally {
+    cloudPending = false;
+    if (source === 'cloud') render();
+  }
+}
+
 function render() {
-  const busy = Boolean(calibration.capture);
-  const calibrated = Boolean(calibration.current);
+  const online = source === 'cloud';
+  const simulation = source === 'simulation';
+  const locked = online && !operatorToken;
+  $('usb-help').hidden = source !== 'hardware';
+  $('device-key-note').hidden = source !== 'hardware';
+  $('weight-actions').hidden = locked;
+  $('operator-form').hidden = !locked;
+  $('operator-unlock').disabled = operatorChecking;
+  $('calibration-controls').hidden = locked;
+  $('calibration-footer').textContent = online ? 'Online calibration is shared by all viewers.' : 'Calibration is saved in this browser.';
+  $('usb-sample-rate').textContent = online ? 'Uploads every 10 s' : '5 Hz target';
+  document.querySelector('.simulator-card').hidden = !simulation;
+  $('source-badge').textContent = online ? 'ONLINE ESP32' : simulation ? 'SIMULATED HX711' : 'USB HX711';
+  const busy = Boolean(calibration.capture || savingCalibration || operatorChecking);
+  const saved = online ? cloudState?.calibration : calibration.current;
+  const calibrated = Boolean(saved);
   const done = calibration.step === 'done';
   const receiving = live();
-  const simulation = source === 'simulation';
-  $('status').textContent = calibrated ? 'Calibrated' : 'Calibration required';
-  $('status').classList.toggle('ready', calibrated);
-  $('grams').textContent = calibrated && receiving ? toGrams(average(readings), calibration.current).toFixed(1) : '—';
-  $('weight-note').textContent = !receiving ? 'Waiting for fresh sensor readings.' : calibrated ? 'Combined weight across your four load cells.' : 'Complete calibration to see total grams.';
-  $('raw').textContent = receiving ? count(readings.at(-1)) : '—';
-  $('averaged').textContent = receiving ? count(average(readings)) : '—';
-  $('offset').textContent = calibrated ? count(calibration.current.offset) : '—';
-  $('factor').textContent = calibrated ? calibration.current.factor.toFixed(4) : '—';
-  $('capture-empty').disabled = busy || !receiving || calibration.step !== 'empty';
-  $('calibrate').disabled = busy || !receiving || calibration.step !== 'loaded';
-  $('known-weight').disabled = busy || calibration.step !== 'loaded';
-  $('tare').disabled = busy || !receiving || !calibrated || !done;
+  if (online) {
+    renderCloud();
+  } else {
+    $('status').textContent = calibrated ? 'Calibrated' : 'Calibration required';
+    $('status').classList.toggle('ready', calibrated);
+    $('grams').textContent = calibrated && receiving ? toGrams(average(readings), saved).toFixed(1) : '—';
+    $('weight-note').textContent = !receiving ? 'Waiting for fresh sensor readings.' : calibrated ? 'Combined weight across your four load cells.' : 'Complete calibration to see total grams.';
+    $('raw').textContent = receiving ? count(readings.at(-1)) : '—';
+    $('averaged').textContent = receiving ? count(average(readings)) : '—';
+    $('signal-text').textContent = receiving ? simulation ? 'Receiving simulated readings' : 'Receiving HX711 readings' : 'Waiting for ESP32';
+    $('signal-dot').classList.toggle('offline', !receiving);
+    $('source-footer').textContent = simulation ? '● Simulation mode · No ESP32 connected' : connected ? '● USB mode · ESP32 connected' : '● USB mode · Waiting for ESP32';
+  }
+  $('offset').textContent = calibrated ? count(saved.offset) : '—';
+  $('factor').textContent = calibrated ? saved.factor.toFixed(4) : '—';
+  $('capture-empty').disabled = locked || busy || !receiving || calibration.step !== 'empty';
+  $('calibrate').disabled = locked || busy || !receiving || calibration.step !== 'loaded';
+  $('known-weight').disabled = locked || busy || calibration.step !== 'loaded';
+  $('tare').disabled = locked || busy || !receiving || !calibrated || !done;
   $('restart').hidden = !done;
-  $('cancel').hidden = done && !busy;
-  $('restart').disabled = busy;
-  $('capture-progress').hidden = !busy;
-  if (busy) {
-    $('progress').value = calibration.capture.samples.length;
-    $('progress-label').textContent = `Collecting samples · ${calibration.capture.samples.length} / 20`;
+  $('cancel').hidden = done && !calibration.capture;
+  $('cancel').disabled = locked || savingCalibration;
+  $('restart').disabled = locked || busy;
+  $('capture-progress').hidden = !calibration.capture;
+  if (calibration.capture) {
+    if (online) {
+      $('progress').removeAttribute('value');
+      $('progress-label').textContent = 'Waiting for a new batch of samples from the ESP32…';
+    } else {
+      $('progress').value = calibration.capture.samples.length;
+      $('progress-label').textContent = `Collecting samples · ${calibration.capture.samples.length} / ${CAPTURE_SAMPLES}`;
+    }
   }
   for (const id of ['simulated-load', 'apply-load', 'empty-load']) $(id).disabled = busy;
   $('source').disabled = connecting || connected || busy;
-  $('connect').hidden = simulation || connected;
+  $('connect').hidden = online || simulation || connected;
   $('connect').disabled = connecting;
   $('connect').textContent = connecting ? 'Connecting…' : 'Connect ESP32';
-  $('disconnect').hidden = simulation || !connected;
+  $('disconnect').hidden = online || simulation || !connected;
   $('disconnect').disabled = connecting;
-  $('source-badge').textContent = simulation ? 'SIMULATED HX711' : 'USB HX711';
-  $('signal-text').textContent = receiving ? simulation ? 'Receiving simulated readings' : 'Receiving HX711 readings' : 'Waiting for ESP32';
-  $('signal-dot').classList.toggle('offline', !receiving);
-  $('source-footer').textContent = simulation ? '● Simulation mode · No ESP32 connected' : connected ? '● USB mode · ESP32 connected' : '● USB mode · Waiting for ESP32';
   $('simulation-hint').hidden = !simulation;
-  $('device-key-note').hidden = simulation;
-  document.querySelector('.simulator-card').hidden = !simulation;
   $('empty-step').classList.toggle('inactive', calibration.step !== 'empty');
   $('loaded-step').classList.toggle('inactive', calibration.step !== 'loaded');
   $('empty-result').textContent = calibration.empty !== null ? `Empty reading captured: ${count(calibration.empty)} counts` : '';
@@ -95,8 +227,14 @@ function render() {
 function begin(kind) {
   try {
     if (!live()) throw new Error('Connect the sensor and wait for fresh readings before capturing.');
+    if (source === 'cloud' && (!operatorToken || savingCalibration)) throw new Error('Unlock online calibration before capturing.');
     calibration.begin(kind, Number($('known-weight').value));
     feedback('Keep the load unchanged while samples are collected.');
+    if (source === 'cloud') {
+      remoteCapture = { since: null, deadline: Date.now() + CAPTURE_TIMEOUT_MS };
+      nextCloudPoll = 0;
+      void pollCloud();
+    }
   } catch (error) { feedback(error.message, true); }
   render();
 }
@@ -104,7 +242,30 @@ $('capture-empty').addEventListener('click', () => begin('empty'));
 $('calibrate').addEventListener('click', () => begin('loaded'));
 $('tare').addEventListener('click', () => begin('tare'));
 $('restart').addEventListener('click', () => { calibration.restart(); $('known-weight').value = ''; feedback('Remove all objects, then capture the empty scale.'); render(); });
-$('cancel').addEventListener('click', () => { calibration.cancel(); feedback(calibration.current ? 'Canceled. Your previous calibration is still active.' : 'Canceled. Start again with an empty scale.'); render(); });
+$('cancel').addEventListener('click', () => {
+  remoteCapture = null;
+  calibration.cancel();
+  feedback(calibration.current ? 'Canceled. Your previous calibration is still active.' : 'Canceled. Start again with an empty scale.');
+  render();
+});
+$('operator-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (operatorChecking || source !== 'cloud') return;
+  const token = $('operator-token').value.trim();
+  $('operator-token').value = '';
+  operatorChecking = true;
+  render();
+  try {
+    await authorizeOperator(API_ORIGIN, token);
+    operatorToken = token;
+    feedback('Online calibration unlocked for this tab.');
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    operatorChecking = false;
+    render();
+  }
+});
 function setLoad(value) {
   try {
     sensor.setLoad(value);
@@ -119,9 +280,10 @@ $('load-form').addEventListener('submit', event => {
 });
 $('empty-load').addEventListener('click', () => setLoad(0));
 $('source').addEventListener('change', () => {
-  sessionCalibrations.set(source, calibration.current);
+  if (source !== 'cloud') sessionCalibrations.set(source, calibration.current);
   source = $('source').value;
-  calibration = sessionCalibrations.has(source) ? new Calibration(sessionCalibrations.get(source)) : restore();
+  calibration = source === 'cloud' ? new Calibration(cloudState?.calibration) :
+    sessionCalibrations.has(source) ? new Calibration(sessionCalibrations.get(source)) : restore();
   readings.length = 0;
   lastReadingAt = 0;
   wasLive = false;
@@ -129,6 +291,8 @@ $('source').addEventListener('change', () => {
   feedback(calibration.current ? 'Saved calibration restored for this source.' : 'Start with an empty scale.');
   connectionMessage(source === 'simulation' ? 'Simulation is running. No hardware required.' : 'Connect your ESP32 to start receiving readings.');
   render();
+  if (source === 'cloud') void pollCloud();
+  else if (source === 'hardware' && !navigator.serial) connectionMessage(usbUnavailable);
 });
 $('connect').addEventListener('click', async () => {
   connecting = true;
@@ -170,13 +334,21 @@ function receive(raw) {
   render();
 }
 setInterval(() => {
-  if (source === 'simulation') receive(sensor.read());
+  if (source === 'cloud') {
+    if (remoteCapture && Date.now() >= remoteCapture.deadline) {
+      cancelRemoteCapture('Capture timed out. Wait for fresh ESP32 readings and try again.');
+      render();
+    }
+    if (Date.now() >= nextCloudPoll && !document.hidden) void pollCloud();
+  } else if (source === 'simulation') receive(sensor.read());
   else {
     if (wasLive && !live()) loseReadings('No fresh HX711 readings for 2 seconds. Check USB and HX711 wiring.');
     render();
   }
 }, 200);
+const usbUnavailable = 'USB serial is unavailable in this browser. Open the dashboard in desktop Chrome or Edge, or choose Simulation.';
 if (storageWarning) feedback(storageWarning);
 else if (calibration.current) feedback('Hardware calibration restored. Check zero after connecting; recalibrate if this is a different scale.');
-if (!navigator.serial) connectionMessage('USB serial is unavailable in this browser. Open this localhost page in desktop Chrome or Edge, or choose Simulation.');
+if (source === 'hardware' && !navigator.serial) connectionMessage(usbUnavailable);
 render();
+if (source === 'cloud') void pollCloud();

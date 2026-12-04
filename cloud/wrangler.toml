@@ -1,0 +1,11 @@
+name = "weight-tracker"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "weight-tracker"
+database_id = "4b032a99-cdc6-4ce4-9f51-bb566ca1f5f4"

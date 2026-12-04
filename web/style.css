@@ -469,6 +469,8 @@ select {
 select:focus-visible { outline: 3px solid #b4964c; outline-offset: 3px; }
 #connection-status { flex-basis: 100%; font-size: 12px; margin: 0; color: var(--green); }
 .signal-dot.offline { background: #9caaa1; }
+#operator-form { margin-top: 16px; }
+#operator-token { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
 @media(max-width:900px) {
   .shell {
   padding:0 24px

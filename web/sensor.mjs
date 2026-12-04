@@ -1,4 +1,5 @@
 export const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+export const CAPTURE_SAMPLES = 20;
 const variance = values => {
   const mean = average(values);
   return values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
@@ -37,7 +38,7 @@ export class Calibration {
     if (!this.capture) return null;
     const capture = this.capture;
     capture.samples.push(raw);
-    if (capture.samples.length < 20) return null;
+    if (capture.samples.length < CAPTURE_SAMPLES) return null;
     this.capture = null;
     const mean = average(capture.samples);
     if (capture.kind === 'empty') {
@@ -51,7 +52,7 @@ export class Calibration {
       return 'tare';
     }
     // Require a signal larger than both a small ADC floor and measured capture noise.
-    const threshold = Math.max(20, 3 * Math.sqrt((this.emptyVariance + variance(capture.samples)) / 20));
+    const threshold = Math.max(20, 3 * Math.sqrt((this.emptyVariance + variance(capture.samples)) / CAPTURE_SAMPLES));
     if (Math.abs(mean - this.empty) <= threshold) throw new Error('No clear weight change detected. Place the known object on the scale, let it settle, and try again.');
     const next = { offset: this.empty, factor: (mean - this.empty) / capture.weight };
     if (!validCalibration(next)) throw new Error('Unable to calculate calibration. Check the weight and try again.');

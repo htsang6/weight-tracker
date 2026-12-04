@@ -1,0 +1,49 @@
+name: Deploy dashboard to GitHub Pages
+
+on:
+  push:
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare dashboard
+        env:
+          WEIGHT_TRACKER_API_URL: ${{ vars.WEIGHT_TRACKER_API_URL }}
+        run: |
+          mkdir public
+          cp web/{index.html,style.css,app.mjs,sensor.mjs,serial.mjs,cloud.mjs} public/
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+          const value = process.env.WEIGHT_TRACKER_API_URL;
+          const url = URL.canParse(value) ? new URL(value) : null;
+          if (!url || url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+            throw new Error('WEIGHT_TRACKER_API_URL must be the HTTPS origin of the deployed Worker');
+          }
+          writeFileSync('public/cloud-config.mjs', `export const API_ORIGIN = ${JSON.stringify(url.origin)};\n`);
+          JS
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deployment
