@@ -1,6 +1,8 @@
 # Weight Tracker
 
-The ESP32 uploads HX711 samples over Wi-Fi. The Cloudflare Worker stores the latest batch and shared calibration in D1. Anyone can view the GitHub Pages dashboard, and someone with the calibration token can calibrate, recalibrate, or tare the scale from that same page. After flashing, the ESP32 needs only USB power and Wi-Fi.
+The ESP32 uploads HX711 samples over Wi-Fi. The Cloudflare Worker stores the filament box count, latest batch, and shared calibration in D1. The dashboard shows the box count first and keeps the measured weight available. Operators can change box settings and calibrate the scale using the calibration token. After flashing, the ESP32 needs only USB power and Wi-Fi.
+
+[Network architecture diagram](weight-tracker-network.svg)
 
 ## Deploy the online tracker
 
@@ -27,7 +29,7 @@ npx wrangler@4 secret put CALIBRATION_TOKEN
 
 Paste each newly generated 64-character token at its matching prompt. Keep a copy of the device token for flashing and the separate calibration token for operators. Open the Worker URL followed by `/api/latest`. Before the first upload, `reading` should be `null`. Viewers can read the latest sample batch, weight, timestamp, and calibration. Changes require the calibration token, and uploads require the device token. [Cloudflare D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/)
 
-If you already deployed the earlier firmware, reuse the existing D1 database and device token. Apply the pending migration, deploy the updated Worker, set `CALIBRATION_TOKEN`, and flash the updated firmware. Then publish the updated dashboard and calibrate online.
+For an existing tracker that already uploads sample batches and supports online calibration, apply migration `0003_filament_inventory.sql` with the migration command above, deploy the updated Worker, and publish the dashboard. Reuse the existing D1 database, tokens, and ESP32 firmware.
 
 ### 2. Configure and flash the ESP32
 
@@ -39,14 +41,22 @@ If you already deployed the earlier firmware, reuse the existing D1 database and
 ### 3. Publish the dashboard on GitHub Pages
 
 1. In the GitHub repository, go to **Settings → Pages** and select **GitHub Actions** as the source.
-2. Under **Settings → Secrets and variables → Actions → Variables**, create `WEIGHT_TRACKER_API_URL` with the Worker origin, for example `https://weight-tracker.your-subdomain.workers.dev`. Use the base URL without `/api/latest` or `/api/readings`. This variable is public. The dashboard only asks operators for `CALIBRATION_TOKEN` when they unlock calibration in a browser tab.
+2. Under **Settings → Secrets and variables → Actions → Variables**, create `WEIGHT_TRACKER_API_URL` with the Worker origin, for example `https://weight-tracker.your-subdomain.workers.dev`. Use the base URL without `/api/latest` or `/api/readings`. This variable is public. The dashboard asks operators for `CALIBRATION_TOKEN` when they unlock scale settings in a browser tab.
 3. Push the changes to the default branch. To redeploy after changing the variable, open **Actions → Deploy dashboard to GitHub Pages → Run workflow** and choose the default branch. [GitHub Pages publishing setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 ### 4. Calibrate and verify from a browser
 
-1. Open the deployed Pages URL, leave **ESP32 · Online** selected, and wait for raw counts. Enter `CALIBRATION_TOKEN` and select **Unlock calibration**. Unlocking lasts until you reload or close that tab.
+1. Open the deployed Pages URL, leave **ESP32 · Online** selected, and wait for raw counts. Enter `CALIBRATION_TOKEN` and select **Unlock scale settings**. Unlocking lasts until you reload or close that tab.
 2. Empty the scale and select **Capture empty scale**. Then place a known mass on the scale, enter its grams, and select **Calibrate**. Keep the load steady through each capture. Each capture waits for a fresh batch of 20 samples and may take up to about 20 seconds.
 3. After saving, confirm the displayed weight in kilograms with a different known mass. Use **Zero / Tare** with an empty platform to update the offset, or **Recalibrate** to redo both steps. Canceling a capture keeps the previous shared calibration. Changes apply to all viewers and survive a board restart.
 4. Open the page on a phone using cellular data. Confirm the display updates, shows the last weight as stale when the board is unplugged, and resumes after power returns. The dashboard normally polls every 15 seconds while visible and marks readings older than 45 seconds as stale. One ESP32 makes up to about 8,640 Worker uploads per day. Dashboard reads also count toward the free quota. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+
+### 5. Start tracking filament boxes
+
+1. With the online scale calibrated and the settings unlocked, leave the current boxes on the scale and let the weight settle. Enter the typical packed box weight in grams, the weight tolerance in grams, and the number of boxes currently on the scale. Select **Save box settings**. An empty scale starts at zero.
+2. Add or remove boxes and let the load settle. The Worker looks for a weight change within the tolerance of a whole number of boxes and confirms it with two settled uploads. For example, with a 1,000 g box weight and an 80 g tolerance, a settled increase of 1,950 g counts as two boxes. With the usual upload and dashboard polling intervals, allow roughly 40 seconds for the display to catch up.
+3. To correct inventory, leave the actual boxes on the scale, enter their count, and save again. This also sets a fresh reference load. Leave the count field blank when changing only the weight or tolerance. Check the count after moving the scale or using other objects to recalibrate it.
+
+The total lives in Cloudflare D1 and updates while the dashboard is closed. The dashboard keeps the last saved count visible when the scale stops reporting. USB serial and simulation continue to show weight and calibration locally.
 
 ## USB setup and calibration
 
@@ -163,7 +173,7 @@ With Node.js 24 or later:
 node --test web/*.test.mjs cloud/*.test.mjs
 ```
 
-Tests cover USB framing, calibration, stream cleanup, source isolation, and capture cancellation. The cloud test runs the database migrations in SQLite and checks public reads, authenticated uploads, and shared calibration and tare. Verify physical accuracy and campus connectivity with the deployment checks above.
+Tests cover USB framing, calibration, stream cleanup, source isolation, and capture cancellation. The cloud tests run the database migrations in SQLite and check authenticated uploads, shared calibration, and inventory setup, additions, removals, noise rejection, and duplicate uploads. Verify physical accuracy and campus connectivity with the deployment checks above.
 
 ## USB data format
 

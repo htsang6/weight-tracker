@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" role="img" aria-labelledby="title description">
+  <title id="title">Weight Tracker network architecture</title>
+  <desc id="description">Four load cells feed an HX711, which sends raw counts to a XIAO ESP32-C6. The ESP32 runs on USB power and uploads 20 samples over Wi-Fi and HTTPS to a Cloudflare Worker. DNS resolves the Worker address and NTP sets the board clock for TLS and timestamps. The Worker stores the filament box count, latest batch, and shared calibration in D1. GitHub Pages serves static dashboard files over HTTPS. The browser contacts the Worker directly for public readings and token-protected settings. Optional USB serial connects the board to a desktop browser. GitHub Actions publishes the site, Wrangler deploys Cloudflare, and PlatformIO flashes the board.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10Z" fill="#456482"/>
+    </marker>
+    <marker id="usb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#72568e"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; fill: #183148; }
+    .title { font-size: 36px; font-weight: 700; }
+    .subtitle { font-size: 17px; fill: #405a71; }
+    .section { font-size: 13px; font-weight: 700; letter-spacing: 1.7px; fill: #405a71; }
+    .heading { font-size: 21px; font-weight: 700; }
+    .detail { font-size: 15px; fill: #405a71; }
+    .link { font-size: 15px; font-weight: 650; }
+    .route { font: 600 14px Consolas, "Courier New", monospace; }
+    .note { font-size: 13px; fill: #405a71; }
+    .panel { fill: #fff; stroke: #c6d3df; }
+    .device { fill: #eaf6f3; stroke: #8bb7af; }
+    .service { fill: #fff1de; stroke: #c89655; }
+    .client { fill: #edf3fd; stroke: #9eb4d4; }
+    .support { fill: #f4f7fa; stroke: #bdccd9; }
+    .flow { fill: none; stroke: #456482; stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow); }
+    .optional { fill: none; stroke: #72568e; stroke-width: 2; stroke-dasharray: 7 5; stroke-linejoin: round; marker-end: url(#usb-arrow); }
+    .usb { fill: #624880; }
+  </style>
+
+  <rect width="1440" height="920" fill="#f1f5f9"/>
+  <text x="42" y="58" class="title">Weight Tracker network</text>
+  <text x="43" y="88" class="subtitle">Sensor wiring, live data, remote calibration, and deployment</text>
+
+  <rect x="40" y="118" width="1360" height="539" rx="18" class="panel"/>
+  <text x="66" y="151" class="section">SCALE HARDWARE</text>
+  <text x="620" y="151" class="section">CLOUDFLARE</text>
+  <text x="1120" y="151" class="section">DASHBOARD</text>
+
+  <!-- Data links and supporting connections. -->
+  <path d="M205 234 V271" class="flow"/>
+  <path d="M205 331 V371" class="flow"/>
+  <path d="M205 531 V458" class="flow"/>
+  <path d="M305 371 V343 H466 V295" class="flow"/>
+  <path d="M350 414 H620" class="flow"/>
+  <path d="M760 477 V535" class="flow" marker-start="url(#arrow)"/>
+  <path d="M1245 254 V361" class="flow"/>
+  <path d="M1120 398 H900" class="flow"/>
+  <path d="M1120 466 H900" class="flow"/>
+  <path d="M350 446 H374 V630 H1314 V498" class="optional"/>
+
+  <rect x="66" y="174" width="284" height="60" rx="10" class="device"/>
+  <text x="83" y="200" class="heading">Four load cells</text>
+  <text x="83" y="222" class="detail">Combined bridge signal</text>
+  <text x="219" y="256" class="note">Analog signal</text>
+
+  <rect x="66" y="271" width="284" height="60" rx="10" class="device"/>
+  <text x="83" y="297" class="heading">HX711</text>
+  <text x="83" y="319" class="detail">Amplifier and 24-bit ADC</text>
+  <text x="219" y="353" class="note">DOUT and SCK</text>
+
+  <rect x="66" y="371" width="284" height="87" rx="10" class="device"/>
+  <text x="83" y="400" class="heading">XIAO ESP32-C6</text>
+  <text x="83" y="425" class="detail">Reads raw counts every 200 ms</text>
+  <text x="83" y="445" class="detail">Keeps 20 samples for each upload</text>
+
+  <rect x="66" y="531" width="284" height="57" rx="10" class="support"/>
+  <text x="83" y="557" class="heading">USB power</text>
+  <text x="83" y="577" class="detail">Power adapter or computer</text>
+
+  <rect x="400" y="174" width="200" height="121" rx="10" class="support"/>
+  <text x="416" y="202" class="heading">DNS and NTP</text>
+  <text x="416" y="226" class="detail">Resolve the Worker host</text>
+  <text x="416" y="248" class="detail">Sync clock for HTTPS</text>
+  <text x="416" y="270" class="note">time.cloudflare.com</text>
+  <text x="416" y="286" class="note">pool.ntp.org</text>
+  <text x="477" y="324" class="note">Over Wi-Fi</text>
+
+  <text x="488" y="383" class="link" text-anchor="middle">Wi-Fi (UWNet or other network)</text>
+  <text x="488" y="403" class="route" text-anchor="middle">HTTPS POST /api/readings</text>
+  <text x="488" y="435" class="note" text-anchor="middle">About every 10 s with valid samples</text>
+  <text x="488" y="454" class="note" text-anchor="middle">Bearer DEVICE_TOKEN</text>
+
+  <rect x="620" y="367" width="280" height="110" rx="10" class="service"/>
+  <text x="637" y="395" class="heading">Cloudflare Worker</text>
+  <text x="637" y="419" class="detail">weight-tracker on workers.dev</text>
+  <text x="637" y="441" class="detail">Validates uploads and calibration</text>
+  <text x="637" y="462" class="detail">Converts weight changes to box counts</text>
+  <text x="776" y="509" class="note">D1 database binding</text>
+
+  <rect x="620" y="535" width="280" height="65" rx="10" class="service"/>
+  <text x="637" y="561" class="heading">Cloudflare D1</text>
+  <text x="637" y="584" class="detail">Box count, readings, and calibration</text>
+
+  <rect x="1120" y="174" width="254" height="80" rx="10" class="client"/>
+  <text x="1137" y="204" class="heading">GitHub Pages</text>
+  <text x="1137" y="230" class="detail">Serves dashboard files</text>
+  <text x="1261" y="301" class="link">HTTPS</text>
+  <text x="1261" y="322" class="note">Static files</text>
+
+  <rect x="1120" y="361" width="254" height="137" rx="10" class="client"/>
+  <text x="1137" y="390" class="heading">Browser dashboard</text>
+  <text x="1137" y="419" class="detail">Display box count and weight</text>
+  <text x="1137" y="442" class="detail">Flag readings stale after 45 s</text>
+  <text x="1137" y="482" class="detail">Change scale settings with a token</text>
+
+  <text x="1010" y="387" class="route" text-anchor="middle">HTTPS GET /api/latest</text>
+  <text x="1010" y="419" class="note" text-anchor="middle">Public poll every 15 s while visible</text>
+  <text x="1010" y="437" class="note" text-anchor="middle">Every 2 s during capture</text>
+  <text x="1010" y="456" class="route" text-anchor="middle">GET / PUT /api/calibration</text>
+  <text x="1010" y="472" class="route" text-anchor="middle">PUT /api/inventory</text>
+  <text x="1010" y="487" class="note" text-anchor="middle">Bearer CALIBRATION_TOKEN</text>
+
+  <text x="834" y="618" class="link usb" text-anchor="middle">Optional USB data cable · Web Serial at 115200 baud</text>
+  <text x="834" y="649" class="note usb" text-anchor="middle">Desktop Chrome or Edge reads raw counts directly from the ESP32</text>
+
+  <rect x="40" y="681" width="1360" height="195" rx="18" class="panel"/>
+  <text x="66" y="713" class="section">DEPLOYMENT AND LOCAL DEVELOPMENT</text>
+
+  <rect x="66" y="734" width="402" height="117" rx="10" class="client"/>
+  <text x="83" y="763" class="heading">Dashboard publishing</text>
+  <text x="83" y="788" class="detail">GitHub repository → GitHub Actions → GitHub Pages</text>
+  <text x="83" y="812" class="detail">Default-branch workflow embeds the Worker URL</text>
+  <text x="83" y="833" class="route">WEIGHT_TRACKER_API_URL</text>
+
+  <rect x="491" y="734" width="424" height="117" rx="10" class="service"/>
+  <text x="508" y="763" class="heading">Cloud deployment</text>
+  <text x="508" y="788" class="detail">Local Wrangler CLI → Cloudflare Worker and D1</text>
+  <text x="508" y="812" class="detail">Deploys code, applies D1 migrations, and sets the</text>
+  <text x="508" y="833" class="detail">two Worker secrets</text>
+
+  <rect x="938" y="734" width="436" height="117" rx="10" class="device"/>
+  <text x="955" y="763" class="heading">Firmware and local use</text>
+  <text x="955" y="788" class="detail">PlatformIO → USB → ESP32 firmware</text>
+  <text x="955" y="812" class="detail">Localhost serves the dashboard for USB or simulation</text>
+  <text x="955" y="833" class="detail">Each mode saves its own calibration in browser storage</text>
+
+  <text x="43" y="903" class="note">Based on the repository configuration and source code.</text>
+</svg>

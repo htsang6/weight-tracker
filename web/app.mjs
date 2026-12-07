@@ -3,7 +3,7 @@ import { SerialSensor } from './serial.mjs';
 import { API_ORIGIN } from './cloud-config.mjs';
 import {
   authorizeOperator, CAPTURE_POLL_MS, CAPTURE_TIMEOUT_MS, CLOUD_POLL_MS,
-  CLOUD_STALE_MS, loadLatest, saveCalibration,
+  CLOUD_STALE_MS, loadLatest, saveCalibration, saveInventory,
 } from './cloud.mjs';
 
 const $ = id => document.getElementById(id);
@@ -23,6 +23,8 @@ let operatorToken = '';
 let operatorChecking = false;
 let remoteCapture = null;
 let savingCalibration = false;
+let savingInventory = false;
+let inventoryFormRevision;
 const STALE_MS = 2000;
 let storageWarning = '';
 const storageKey = () => source === 'simulation' ? 'weight-tracker-calibration-v1' : 'weight-tracker-hardware-calibration-v1';
@@ -91,6 +93,37 @@ function renderCloud() {
     reading && !fresh ? 'The ESP32 has stopped sending fresh readings.' : 'Reading from the online scale.');
 }
 
+function renderInventory(online, locked, busy) {
+  $('inventory-card').hidden = !online;
+  const inventory = cloudState?.inventory;
+  const configured = Number.isSafeInteger(inventory?.boxCount);
+  const editable = online && !locked && Boolean(inventory && cloudState.calibration);
+  $('inventory-form').hidden = !editable;
+  if (!online) return;
+
+  const display = configured ? count(inventory.boxCount) : '—';
+  if ($('box-value').textContent !== display) $('box-value').textContent = display;
+  $('inventory-note').textContent = configured ?
+    (cloudError || !cloudFresh() ? 'Last saved count · live readings unavailable' : 'Count updates after the load settles.') :
+    !cloudState ? 'Waiting for the online tracker.' :
+    !inventory ? 'The online tracker needs an update to count boxes.' :
+    locked ? 'Unlock scale settings below to set up box tracking.' :
+    !cloudState.calibration ? 'Calibrate the online scale to start tracking boxes.' :
+    'Enter your box weight, tolerance, and current count to start tracking.';
+
+  if (editable && inventory.revision !== inventoryFormRevision) {
+    inventoryFormRevision = inventory.revision;
+    $('box-weight').value = inventory.boxWeightGrams ?? '';
+    $('box-tolerance').value = inventory.toleranceGrams ?? '';
+    $('box-count').value = '';
+  }
+  $('box-count').required = !configured;
+  $('box-count').placeholder = configured ? 'Optional correction' : 'e.g. 0';
+  for (const id of ['box-weight', 'box-tolerance', 'box-count', 'save-inventory']) {
+    $(id).disabled = !editable || busy || cloudError;
+  }
+}
+
 function cancelRemoteCapture(message) {
   if (!remoteCapture && calibration.step !== 'loaded') return;
   remoteCapture = null;
@@ -134,13 +167,16 @@ async function processRemoteCapture(capture, state) {
 }
 
 async function pollCloud() {
-  if (document.hidden || cloudPending || Date.now() < nextCloudPoll) return;
+  if (document.hidden || cloudPending || savingInventory || Date.now() < nextCloudPoll) return;
   const capture = remoteCapture;
   nextCloudPoll = Date.now() + (capture ? CAPTURE_POLL_MS : CLOUD_POLL_MS);
   cloudPending = true;
   try {
     const state = await loadLatest(API_ORIGIN);
     const revisionChanged = state.revision !== cloudState?.revision;
+    if (state.inventory && cloudState?.inventory?.revision > state.inventory.revision) {
+      state.inventory = cloudState.inventory;
+    }
     cloudState = state;
     cloudCheckedAt = performance.now();
     cloudError = false;
@@ -175,7 +211,9 @@ function render() {
   $('usb-sample-rate').textContent = online ? 'Uploads every 10 s' : '5 Hz target';
   document.querySelector('.simulator-card').hidden = !simulation;
   $('source-badge').textContent = online ? 'ONLINE ESP32' : simulation ? 'SIMULATED HX711' : 'USB HX711';
-  const busy = Boolean(calibration.capture || savingCalibration || operatorChecking);
+  const busy = Boolean(calibration.capture || savingCalibration || savingInventory || operatorChecking);
+  $('weight-card').classList.toggle('online', online);
+  renderInventory(online, locked, busy);
   const saved = online ? cloudState?.calibration : calibration.current;
   const calibrated = Boolean(saved);
   const done = calibration.step === 'done';
@@ -259,12 +297,38 @@ $('operator-form').addEventListener('submit', async event => {
   try {
     await authorizeOperator(API_ORIGIN, token);
     operatorToken = token;
-    feedback('Online calibration unlocked for this tab.');
+    feedback('Online scale settings unlocked for this tab.');
   } catch (error) {
     feedback(error.message, true);
   } finally {
     operatorChecking = false;
     render();
+  }
+});
+$('inventory-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (source !== 'cloud' || $('save-inventory').disabled) return;
+  const enteredCount = $('box-count').value.trim();
+  const settings = {
+    boxCount: enteredCount === '' ? null : Number(enteredCount),
+    boxWeightGrams: Number($('box-weight').value),
+    toleranceGrams: Number($('box-tolerance').value),
+    revision: inventoryFormRevision,
+  };
+  savingInventory = true;
+  $('inventory-feedback').textContent = 'Saving box settings…';
+  render();
+  try {
+    const { inventory } = await saveInventory(API_ORIGIN, operatorToken, settings);
+    cloudState = { ...cloudState, inventory };
+    $('inventory-feedback').textContent = 'Box settings saved.';
+  } catch (error) {
+    $('inventory-feedback').textContent = error.message;
+  } finally {
+    savingInventory = false;
+    nextCloudPoll = 0;
+    render();
+    void pollCloud();
   }
 });
 function setLoad(value) {

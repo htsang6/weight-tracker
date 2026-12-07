@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { authorizeOperator, loadLatest, saveCalibration } from '../web/cloud.mjs';
+import { authorizeOperator, loadLatest, saveCalibration, saveInventory } from '../web/cloud.mjs';
 import worker from './worker.mjs';
 
 const origin = 'https://weight-tracker.example';
@@ -13,7 +13,7 @@ const operatorToken = 'sample-calibration-phrase';
 function fixture(t, calibrationToken = operatorToken) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
-  for (const name of ['0001_latest_reading', '0002_remote_calibration']) {
+  for (const name of ['0001_latest_reading', '0002_remote_calibration', '0003_filament_inventory']) {
     sqlite.exec(readFileSync(new URL(`./migrations/${name}.sql`, import.meta.url), 'utf8'));
   }
   const env = {
@@ -39,7 +39,9 @@ function fixture(t, calibrationToken = operatorToken) {
     return call('/api/readings', {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: JSON.stringify({ samples: Array(count).fill(raw), startedAt: sampledAt - 3800, sampledAt }),
+      body: JSON.stringify({
+        samples: options.samples ?? Array(count).fill(raw), startedAt: sampledAt - 3800, sampledAt,
+      }),
     });
   };
   return { call, upload, sqlite };
@@ -122,6 +124,9 @@ test('the online dashboard waits for post-click samples, saves calibration, tare
   await import('../web/app.mjs');
   await flush();
   assert.equal(el('source').value, 'cloud');
+  assert.equal(el('inventory-card').hidden, false);
+  assert.equal(el('box-value').textContent, '—');
+  assert.equal(el('inventory-form').hidden, true);
   assert.equal(el('status').textContent, 'Calibration required');
   assert.equal(el('raw').textContent, '100,000');
   assert.ok(el('capture-empty').disabled);
@@ -168,4 +173,89 @@ test('the online dashboard waits for post-click samples, saves calibration, tare
   tick(); await flush();
   assert.equal(el('status').textContent, 'Stale');
   assert.equal(el('weight-value').textContent, '0.00');
+
+  await upload(102000);
+  clock += 15000;
+  tick(); await flush();
+  assert.equal(el('inventory-form').hidden, false);
+  el('box-weight').value = '1000';
+  el('box-tolerance').value = '80';
+  el('box-count').value = '0';
+  await el('inventory-form').handlers.submit({ preventDefault() {} });
+  await flush();
+  assert.equal(el('box-value').textContent, '0');
+  clock += 10000;
+  await upload(200000);
+  clock += 10000;
+  await upload(201000);
+  tick(); await flush();
+  assert.equal(el('box-value').textContent, '1');
+});
+
+test('inventory confirms settled signed box changes and persists through tare and duplicate uploads', async t => {
+  const { upload, call } = fixture(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const config = { boxCount: 2, boxWeightGrams: 1000, toleranceGrams: 80, revision: 0 };
+  const inventory = async () => (await loadLatest(origin)).inventory;
+  const send = async (raw, options) => {
+    now += 10000;
+    assert.equal((await upload(raw, options)).status, 204);
+  };
+
+  assert.equal((await call('/api/inventory', { method: 'OPTIONS' })).status, 204);
+  assert.equal((await inventory()).boxCount, null);
+  await assert.rejects(saveInventory(origin, deviceToken, config), /token has changed/);
+  await assert.rejects(saveInventory(origin, operatorToken, config), /Calibrate/);
+  await saveCalibration(origin, operatorToken, { offset: 500000, factor: -100 }, 0);
+  await assert.rejects(saveInventory(origin, operatorToken, config), /fresh, settled reading/);
+  await send(300000);
+  await assert.rejects(saveInventory(origin, operatorToken, { ...config, toleranceGrams: 500 }), /tolerance/);
+  assert.equal((await saveInventory(origin, operatorToken, config)).inventory.boxCount, 2);
+  await assert.rejects(saveInventory(origin, operatorToken, config), /state changed/);
+
+  await send(297000);
+  await send(301000);
+  await send(250000);
+  await send(249000);
+  assert.equal((await inventory()).boxCount, 2);
+
+  await send(101000, { samples: [...Array(10).fill(300000), ...Array(10).fill(101000)] });
+  assert.equal((await inventory()).boxCount, 2);
+  await send(101000);
+  await upload(101000); // Same timestamp cannot confirm the change.
+  await upload(100000, { sampledAt: now - 1000 });
+  assert.equal((await inventory()).boxCount, 2);
+  now += 10000;
+  const confirmations = await Promise.all([upload(102000), upload(102000)]);
+  assert.deepEqual(confirmations.map(response => response.status), [204, 204]);
+  assert.equal((await inventory()).boxCount, 4);
+  await send(103000);
+  assert.equal((await inventory()).boxCount, 4);
+
+  await saveCalibration(origin, operatorToken, { offset: 103000, factor: -100 }, 1);
+  await send(102000);
+  assert.equal((await inventory()).boxCount, 4);
+  await send(202000);
+  await send(203000);
+  assert.equal((await inventory()).boxCount, 3);
+  await send(703000);
+  await send(703000);
+  assert.equal((await inventory()).boxCount, 3);
+
+  const revised = await saveInventory(origin, operatorToken, {
+    ...config, boxCount: null, toleranceGrams: 90, revision: 1,
+  });
+  assert.equal(revised.inventory.boxCount, 3);
+  now += 45001;
+  await assert.rejects(saveInventory(origin, operatorToken, { ...config, revision: 2 }), /fresh, settled reading/);
+  await send(500000);
+  const corrected = await saveInventory(origin, operatorToken, { ...config, boxCount: 0, revision: 2 });
+  assert.equal(corrected.inventory.boxCount, 0);
+  await send(400000);
+  now += 45001;
+  await send(400000);
+  assert.equal((await inventory()).boxCount, 0);
+  await send(401000);
+  assert.equal((await inventory()).boxCount, 1);
 });

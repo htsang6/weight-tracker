@@ -11,7 +11,20 @@
   <div class="shell">
     <header><a class="brand" href="./"><span class="brand-icon" aria-hidden="true">▥</span> Weight Tracker</a></header>
     <main>
-      <div class="intro"><div><p class="eyebrow">YOUR SCALE, AT A GLANCE</p><h1>A little more perspective.</h1><p class="subtle">Live readings and a simple path to an accurate weight.</p></div><span id="source-badge" class="simulation-badge">USB HX711</span></div>
+      <div class="intro"><h1>Filament tracker</h1><span id="source-badge" class="simulation-badge">USB HX711</span></div>
+      <section id="inventory-card" class="card inventory-card" aria-labelledby="inventory-heading" hidden>
+        <h2 id="inventory-heading">Filament boxes on the scale</h2>
+        <p id="box-value" aria-live="polite">—</p>
+        <p id="inventory-note" class="subtle"></p>
+        <form id="inventory-form" aria-label="Box counting settings" hidden>
+          <div><label for="box-weight">Weight per box (g)</label><input id="box-weight" type="number" min="0" step="any" inputmode="decimal" required></div>
+          <div><label for="box-tolerance">Weight tolerance (g)</label><input id="box-tolerance" type="number" min="0" step="any" inputmode="decimal" aria-describedby="inventory-help" required></div>
+          <div><label for="box-count">Set current box count</label><input id="box-count" type="number" min="0" step="1" inputmode="numeric" aria-describedby="inventory-help"></div>
+          <button id="save-inventory" type="submit" class="primary">Save box settings</button>
+          <p id="inventory-help" class="subtle">Set the tolerance below half a box’s weight. Enter a count to initialize or correct inventory while the load is settled.</p>
+        </form>
+        <p id="inventory-feedback" role="status"></p>
+      </section>
       <section class="card connection-card" aria-labelledby="connection-heading">
         <div><h2 id="connection-heading">Reading source</h2><p id="usb-help" class="subtle">Use desktop Chrome or Edge for USB. Close the serial monitor before connecting.</p></div>
         <div class="connection-controls"><label for="source">Source<select id="source"><option id="cloud-option" value="cloud" hidden>ESP32 · Online</option><option value="hardware" selected>ESP32 · USB serial</option><option value="simulation">Simulation</option></select></label><button id="connect" class="primary">Connect ESP32</button><button id="disconnect" class="secondary" hidden>Disconnect</button></div>
@@ -32,7 +45,7 @@
           <form id="operator-form" hidden>
             <label for="operator-token">Calibration token</label>
             <input id="operator-token" type="password" autocomplete="off" minlength="12" maxlength="128" required>
-            <button id="operator-unlock" class="secondary" type="submit">Unlock calibration</button>
+            <button id="operator-unlock" class="secondary" type="submit">Unlock scale settings</button>
           </form>
           <div id="calibration-controls">
             <ol class="steps">

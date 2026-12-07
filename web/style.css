@@ -65,13 +65,6 @@ header {
   padding:42px 0 32px;
   gap:20px
 }
-.eyebrow {
-  font-size:10px;
-  letter-spacing:2px;
-  font-weight:700;
-  color:var(--green);
-  margin:0 0 12px
-}
 h1 {
   font-size:34px;
   letter-spacing:-1.1px;
@@ -108,6 +101,42 @@ p {
   border-radius:15px;
   padding:28px;
   box-shadow:0 4px 16px #203c3010
+}
+.inventory-card {
+  margin-bottom:22px;
+  background:#fafcf8
+}
+#box-value {
+  margin:10px 0;
+  color:var(--green);
+  font-size:clamp(58px,8vw,104px);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.04em;
+  line-height:1;
+  overflow-wrap:anywhere
+}
+#inventory-form {
+  flex-wrap:wrap;
+  margin-top:20px
+}
+#inventory-form > div {
+  flex:1 1 150px
+}
+#inventory-form input {
+  width:100%
+}
+#inventory-help {
+  flex-basis:100%
+}
+#inventory-feedback {
+  margin:10px 0 0;
+  font-size:12px
+}
+#inventory-feedback:empty {
+  display:none
+}
+.weight-card.online #weight-value {
+  font-size:clamp(32px,4vw,54px)
 }
 h2 {
   font-size:16px;
