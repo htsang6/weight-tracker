@@ -8,9 +8,9 @@ import worker from './worker.mjs';
 
 const origin = 'https://weight-tracker.example';
 const deviceToken = 'a'.repeat(64);
-const operatorToken = 'b'.repeat(64);
+const operatorToken = 'sample-calibration-phrase';
 
-function fixture(t) {
+function fixture(t, calibrationToken = operatorToken) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   for (const name of ['0001_latest_reading', '0002_remote_calibration']) {
@@ -18,7 +18,7 @@ function fixture(t) {
   }
   const env = {
     DEVICE_TOKEN: deviceToken,
-    CALIBRATION_TOKEN: operatorToken,
+    CALIBRATION_TOKEN: calibrationToken,
     DB: {
       prepare(sql) {
         const statement = sqlite.prepare(sql);
@@ -44,6 +44,12 @@ function fixture(t) {
   };
   return { call, upload, sqlite };
 }
+
+test('previous 64-character calibration tokens can still unlock the updated Worker', async t => {
+  const legacyToken = 'b'.repeat(64);
+  fixture(t, legacyToken);
+  await authorizeOperator(origin, legacyToken);
+});
 
 test('public reads, device upload, and revision-checked calibration use separate credentials', async t => {
   const { call, upload, sqlite } = fixture(t);

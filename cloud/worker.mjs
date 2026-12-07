@@ -7,9 +7,10 @@ const publicHeaders = {
   'Cache-Control': 'no-store',
 };
 const hexToken = /^[0-9a-f]{64}$/i;
+const calibrationPassphrase = /^[a-z0-9._~-]{12,128}$/i;
 
 function authorize(request, token) {
-  if (typeof token !== 'string' || token.length !== 64 || !hexToken.test(token)) {
+  if (!token) {
     return new Response('Credential not configured', { status: 503, headers: publicHeaders });
   }
   const authorization = Buffer.from(request.headers.get('Authorization') ?? '');
@@ -49,7 +50,7 @@ async function latest(env) {
 }
 
 async function ingest(request, env) {
-  const denied = authorize(request, env.DEVICE_TOKEN);
+  const denied = authorize(request, hexToken.test(env.DEVICE_TOKEN ?? '') ? env.DEVICE_TOKEN : null);
   if (denied) return denied;
 
   const payload = await request.json().catch(() => null);
@@ -85,7 +86,9 @@ async function calibrate(request, env) {
   if (!['GET', 'PUT'].includes(request.method)) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, PUT, OPTIONS' } });
   }
-  const denied = authorize(request, env.CALIBRATION_TOKEN === env.DEVICE_TOKEN ? null : env.CALIBRATION_TOKEN);
+  const token = env.CALIBRATION_TOKEN;
+  const configured = calibrationPassphrase.test(token ?? '') && token !== env.DEVICE_TOKEN;
+  const denied = authorize(request, configured ? token : null);
   if (denied) return denied;
   if (request.method === 'GET') return new Response(null, { status: 204, headers });
 
