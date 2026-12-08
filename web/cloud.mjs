@@ -1,6 +1,6 @@
 import { CAPTURE_SAMPLES, validCalibration } from './sensor.mjs';
 
-export const CLOUD_POLL_MS = 15000;
+export const CLOUD_POLL_MS = 5000;
 export const CAPTURE_POLL_MS = 2000;
 export const CAPTURE_TIMEOUT_MS = 35000;
 export const CLOUD_STALE_MS = 45000;
